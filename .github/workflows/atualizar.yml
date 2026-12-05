@@ -3,6 +3,8 @@ name: Atualizar histórico da Lotofácil
 on:
   push:
     branches: [main]
+    paths:
+      - "historico.json"
   schedule:
     # 01:30 UTC = 22:30 no horário de Brasília (UTC-3)
     - cron: "30 1 * * *"
@@ -27,8 +29,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Instalar dependências
-        run: pip install pandas openpyxl xlrd
+      - name: Validar sintaxe do atualizador
+        run: python -m py_compile atualizar.py
 
       - name: Atualizar resultados
         run: python atualizar.py
