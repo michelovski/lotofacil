@@ -40,3 +40,6 @@ A consulta JSON não possui documentação pública nem garantia formal de estab
 Após a primeira execução concluída:
 
 `https://raw.githubusercontent.com/michelovski/lotofacil/main/historico.json`
+
+
+A automação também é executada após alterações enviadas à branch `main`, além do agendamento diário e da execução manual.
