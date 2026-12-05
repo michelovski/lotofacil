@@ -134,7 +134,7 @@ def save_history(records: list[dict]) -> None:
         "concursos": records,
     }
     temp_file = DATA_FILE.with_suffix(".json.tmp")
-    temp_file.write_text(json.dumps(output, ensure_ascii=False, separators=(",", ":")) + "\\n", encoding="utf-8")
+    temp_file.write_text(json.dumps(output, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     temp_file.replace(DATA_FILE)
 
 def main() -> None:
