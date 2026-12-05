@@ -1,35 +1,34 @@
 #!/usr/bin/env python3
-"""Valida e atualiza historico.json com os concursos novos da Lotofácil."""
+"""Sincroniza a base própria com o dataset público atualizado do ValorFinal.
+
+O arquivo publicado pelo ValorFinal é alimentado por resultados da CAIXA,
+validado pelo provedor e distribuído sob CC BY 4.0. Este repositório mantém
+uma cópia própria em formato de objetos, compatível com o simulador.
+"""
 from __future__ import annotations
 
 import json
 import sys
-import time
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.request import Request, urlopen
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_FILE = BASE_DIR / "historico.json"
-API_LAST = "https://servicebus2.caixa.gov.br/portaldeloterias/api/lotofacil"
-API_CONTEST = "https://servicebus2.caixa.gov.br/portaldeloterias/api/lotofacil/{}"
+SOURCE_URL = "https://valorfinal.com.br/data/lotofacil-historico.json"
 HEADERS = {
-    "Accept": "application/json, text/plain, */*",
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125 Safari/537.36",
-    "Referer": "https://loterias.caixa.gov.br/",
-    "Origin": "https://loterias.caixa.gov.br",
+    "Accept": "application/json",
+    "User-Agent": "Mozilla/5.0 (compatible; IA-das-Loterias/1.0)",
 }
 
 def get_json(url: str) -> dict:
     request = Request(url, headers=HEADERS)
-    with urlopen(request, timeout=30) as response:
+    with urlopen(request, timeout=45) as response:
         return json.loads(response.read().decode("utf-8"))
 
 def normalise_date(value) -> str:
-    if value is None or value == "":
+    if value is None:
         return ""
-    if isinstance(value, (datetime, date)):
-        return value.strftime("%d/%m/%Y")
     return str(value).strip()
 
 def parse_result(raw: dict) -> dict:
@@ -49,84 +48,96 @@ def parse_result(raw: dict) -> dict:
         "dezenas": numbers,
     }
 
-def load_history() -> dict:
+def parse_source_record(raw) -> dict:
+    # O JSON do provedor publica concursos como [número, data, [15 dezenas]].
+    if isinstance(raw, list) and len(raw) >= 3:
+        raw = {"concurso": raw[0], "data": raw[1], "dezenas": raw[2]}
+    if not isinstance(raw, dict):
+        raise ValueError("Formato de registro inesperado no JSON de origem.")
+    return parse_result(raw)
+
+def load_existing() -> dict:
     if not DATA_FILE.exists():
-        raise RuntimeError(
-            "historico.json ainda não foi enviado ao repositório. "
-            "Envie a carga histórica inicial validada para a raiz do projeto."
-        )
+        raise RuntimeError("historico.json não existe na raiz do repositório.")
     with DATA_FILE.open("r", encoding="utf-8") as file:
         data = json.load(file)
     if not isinstance(data, dict) or not isinstance(data.get("concursos"), list):
-        raise ValueError("Formato inválido: historico.json precisa conter uma lista 'concursos'.")
-    if not data["concursos"]:
-        raise ValueError("historico.json está vazio.")
+        raise ValueError("Formato inválido: esperado objeto JSON com lista 'concursos'.")
     return data
 
 def main() -> None:
-    data = load_history()
-    by_number: dict[int, dict] = {}
-
-    for raw in data["concursos"]:
+    existing = load_existing()
+    old_by_number = {}
+    for raw in existing["concursos"]:
         item = parse_result(raw)
-        contest = item["concurso"]
-        if contest in by_number and by_number[contest] != item:
-            raise ValueError(f"Concurso duplicado com resultados divergentes: {contest}.")
-        by_number[contest] = item
+        number = item["concurso"]
+        if number in old_by_number and old_by_number[number]["dezenas"] != item["dezenas"]:
+            raise ValueError(f"Histórico próprio contém duplicidade divergente no concurso {number}.")
+        old_by_number[number] = item
 
-    ordered_numbers = sorted(by_number)
-    expected_initial = list(range(ordered_numbers[0], ordered_numbers[-1] + 1))
-    if ordered_numbers != expected_initial or ordered_numbers[0] != 1:
-        raise ValueError("A base histórica tem lacunas ou não começa no concurso 1.")
-    current_max = ordered_numbers[-1]
+    if not old_by_number:
+        raise ValueError("historico.json não pode estar vazio.")
 
-    latest_raw = get_json(API_LAST)
-    latest = parse_result(latest_raw)
-    latest_number = latest["concurso"]
+    old_numbers = sorted(old_by_number)
+    if old_numbers != list(range(1, old_numbers[-1] + 1)):
+        raise ValueError("Histórico próprio tem lacunas ou não começa no concurso 1.")
 
-    if latest_number < current_max:
+    source = get_json(SOURCE_URL)
+    raw_records = source.get("concursos")
+    if not isinstance(raw_records, list) or not raw_records:
+        raise ValueError("O JSON de origem não contém a lista 'concursos'.")
+
+    source_records = [parse_source_record(item) for item in raw_records]
+    source_records.sort(key=lambda item: item["concurso"])
+    source_numbers = [item["concurso"] for item in source_records]
+
+    if source_numbers != list(range(1, source_numbers[-1] + 1)):
+        raise ValueError("A fonte externa contém lacunas, duplicidades ou não começa no concurso 1.")
+
+    source_latest = int(source.get("ultimoConcurso") or source_numbers[-1])
+    if source_latest != source_numbers[-1]:
+        raise ValueError("Campo ultimoConcurso não confere com o último registro da fonte.")
+
+    source_by_number = {item["concurso"]: item for item in source_records}
+    old_latest = old_numbers[-1]
+    if source_latest < old_latest:
         raise ValueError(
-            f"A consulta da Caixa retornou {latest_number}, mas o JSON já contém {current_max}. "
-            "Nenhum dado foi alterado."
+            f"Fonte externa está atrás da base própria ({source_latest} < {old_latest}); arquivo preservado."
         )
-    if latest_number == current_max:
-        if by_number[current_max]["dezenas"] != latest["dezenas"]:
-            raise ValueError(f"Resultado do concurso {current_max} diverge da consulta atual da Caixa.")
-        print(f"Histórico já está atualizado até o concurso {current_max}.")
+
+    # Nunca substitui silenciosamente resultados já armazenados.
+    for number, old_item in old_by_number.items():
+        current = source_by_number.get(number)
+        if current is None or current["dezenas"] != old_item["dezenas"]:
+            raise ValueError(
+                f"Divergência no concurso {number} entre a base própria e a fonte externa. "
+                "Arquivo preservado para revisão."
+            )
+
+    updated = dict(existing)
+    updated["loteria"] = "Lotofácil"
+    updated["versao"] = int(existing.get("versao", 1))
+    updated["ultimoConcurso"] = source_latest
+    updated["atualizadoEm"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    updated["origem"] = "Resultados da CAIXA normalizados pelo ValorFinal (CC BY 4.0)"
+    updated["fonte"] = SOURCE_URL
+    updated["licencaFonte"] = "CC BY 4.0 — citar ValorFinal"
+    updated["concursos"] = source_records
+
+    new_content = json.dumps(updated, ensure_ascii=False, separators=(",", ":")) + "\n"
+    old_content = DATA_FILE.read_text(encoding="utf-8")
+    if new_content == old_content:
+        print(f"Já sincronizado até o concurso {source_latest}; nenhuma alteração.")
         return
 
-    additions = []
-    for number in range(current_max + 1, latest_number + 1):
-        raw = get_json(API_CONTEST.format(number))
-        item = parse_result(raw)
-        if item["concurso"] != number:
-            raise ValueError(f"Foi solicitado o concurso {number}, mas a Caixa retornou {item['concurso']}.")
-        additions.append(item)
-        time.sleep(0.25)
-
-    combined = dict(by_number)
-    for item in additions:
-        combined[item["concurso"]] = item
-
-    ordered = [combined[number] for number in sorted(combined)]
-    numbers = [item["concurso"] for item in ordered]
-    if numbers != list(range(1, numbers[-1] + 1)):
-        raise ValueError("A atualização criaria lacunas no histórico. Arquivo preservado.")
-
-    updated = dict(data)
-    updated["loteria"] = "Lotofácil"
-    updated["versao"] = int(data.get("versao", 1))
-    updated["ultimoConcurso"] = ordered[-1]["concurso"]
-    updated["atualizadoEm"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    updated["concursos"] = ordered
-
     temporary = DATA_FILE.with_suffix(".json.tmp")
-    temporary.write_text(
-        json.dumps(updated, ensure_ascii=False, separators=(",", ":")) + "\n",
-        encoding="utf-8",
-    )
+    temporary.write_text(new_content, encoding="utf-8")
     temporary.replace(DATA_FILE)
-    print(f"Atualizado: +{len(additions)} concurso(s); total de {len(ordered)}.")
+    added = max(0, source_latest - old_latest)
+    print(
+        f"Sincronização concluída: fonte até {source_latest}; "
+        f"{added} concurso(s) novo(s); {len(source_records)} registros validados."
+    )
 
 if __name__ == "__main__":
     try:
