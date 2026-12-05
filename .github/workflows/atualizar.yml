@@ -1,6 +1,8 @@
 name: Atualizar histórico da Lotofácil
 
 on:
+  push:
+    branches: [main]
   schedule:
     # 01:30 UTC = 22:30 no horário de Brasília (UTC-3)
     - cron: "30 1 * * *"
