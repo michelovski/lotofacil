@@ -25,6 +25,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Instalar dependências
+        run: pip install pandas openpyxl xlrd
+
       - name: Atualizar resultados
         run: python atualizar.py
 
