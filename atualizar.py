@@ -7,7 +7,6 @@ não aceita concursos com dezenas inválidas e interrompe se houver lacunas.
 from __future__ import annotations
 
 import json
-import os
 import sys
 import time
 from datetime import datetime, timezone
@@ -16,7 +15,7 @@ from urllib.request import Request, urlopen
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_FILE = BASE_DIR / "historico.json"
-API_LAST = "https://servicebus2.caixa.gov.br/portaldeloterias/api/resultados?modalidade=Lotof%C3%A1cil"
+API_LAST = "https://servicebus2.caixa.gov.br/portaldeloterias/api/lotofacil"
 API_CONTEST = "https://servicebus2.caixa.gov.br/portaldeloterias/api/lotofacil/{}"
 HEADERS = {
     "Accept": "application/json, text/plain, */*",
