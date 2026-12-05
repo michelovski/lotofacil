@@ -2,8 +2,8 @@ name: Atualizar histórico da Lotofácil
 
 on:
   schedule:
-    # 22:30 UTC = 19:30 no horário de Brasília (UTC-3)
-    - cron: "30 22 * * *"
+    # 01:30 UTC = 22:30 no horário de Brasília (UTC-3)
+    - cron: "30 1 * * *"
   workflow_dispatch:
 
 permissions:
